@@ -1,0 +1,64 @@
+{
+  "format": 1,
+  "title": {
+    "en": "mark99i plugins",
+    "ru": "Плагины mark99i"
+  },
+  "description": {
+    "en": "Community plugins for DeepSeek Harness by mark99i.",
+    "ru": "Плагины сообщества для DeepSeek Harness от mark99i."
+  },
+  "metadata": {
+    "categories": {},
+    "labels": {},
+    "sortKeys": {}
+  },
+  "plugins": [
+    {
+      "name": "dsh-subagent-context-reset",
+      "title": {
+        "en": "Teammate context reset",
+        "ru": "Сброс контекста тиммейта",
+        "zh": "队友上下文重置"
+      },
+      "description": {
+        "en": "Adds the subagent_context_reset tool: the lead drops one teammate's conversation from the model history while the session log and the Web UI transcript keep every message. The model-visible surface after the rendered system prompt is replaced by a notice, the lead's brief, and a wait-for-instructions line, so the teammate starts its next instruction with a clean context that still knows its role, project directory, and session id. A running teammate is refused; a disposed one is first woken with a short wait message and reset before that message enters its context, which costs one extra model request. AGENTS.md is re-injected automatically. Nothing is deleted: the earlier events stay in the append-only log.",
+        "ru": "Добавляет инструмент subagent_context_reset: лид убирает диалог одного тиммейта из истории модели, а лог сессии и транскрипт в веб-интерфейсе сохраняют все сообщения. Видимая модели поверхность после отрендеренного системного промпта заменяется уведомлением, брифом лида и строкой «жди указаний» — тиммейт начинает следующую инструкцию с чистого контекста, но по-прежнему знает свою роль, каталог проекта и id сессии. Для работающего тиммейта вызов отклоняется; выгруженный сначала будится коротким сообщением и сбрасывается до того, как оно попадёт в контекст, что стоит одного дополнительного запроса к модели. AGENTS.md добавляется заново автоматически. Ничего не удаляется: прошлые события остаются в append-only логе.",
+        "zh": "新增 subagent_context_reset 工具：负责人将某个队友的对话从模型历史中移除，而会话日志与 Web 界面记录保留所有消息。渲染后的系统提示之后的模型可见面会被替换为一条通知、负责人的简介和「等待指示」一行，因此队友的下一条指令从干净上下文开始，同时仍知道自己的角色、项目目录和会话 id。正在运行的队友会被拒绝；已卸载的队友会先用一条简短的等待消息唤醒，并在该消息进入上下文之前完成重置，这会额外消耗一次模型请求。AGENTS.md 会自动重新注入。不会删除任何内容：此前的事件仍保留在仅追加日志中。"
+      },
+      "icon": "https://raw.githubusercontent.com/mark99i/dsh-subagent-context-reset/main/icon.svg",
+      "author": "Mark Smirnov",
+      "homepage": "https://github.com/mark99i/dsh-subagent-context-reset",
+      "repository": {
+        "url": "https://github.com/mark99i/dsh-subagent-context-reset"
+      },
+      "metadata": {
+        "keywords": [
+          "dsh",
+          "deepseek-harness",
+          "subagent",
+          "agent-teams",
+          "context",
+          "compaction",
+          "plugin"
+        ],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1796030512,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/mark99i/dsh-subagent-context-reset",
+            "commit": "PENDING_COMMIT"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.5 <0.3.0"
+          }
+        }
+      ]
+    }
+  ]
+}

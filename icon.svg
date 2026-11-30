@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">
+  <!-- dsh-subagent-context-reset: a conversation bubble whose earlier lines are swept away -->
+  <path d="M9 5.5h18a5.5 5.5 0 0 1 5.5 5.5v9a5.5 5.5 0 0 1-5.5 5.5H15l-5.5 5v-5H9a5.5 5.5 0 0 1-5.5-5.5v-9A5.5 5.5 0 0 1 9 5.5Z" fill="#5a6472"/>
+  <rect x="8.2" y="10.4" width="13" height="1.8" rx="0.9" fill="#d8e1ea" opacity="0.5"/>
+  <rect x="8.2" y="14.4" width="9.5" height="1.8" rx="0.9" fill="#d8e1ea" opacity="0.75"/>
+  <rect x="8.2" y="18.4" width="4.5" height="1.8" rx="0.9" fill="#d8e1ea"/>
+  <path d="M17.5 23.6 23.8 17.3" fill="none" stroke="#9fc0dd" stroke-width="2.2" stroke-linecap="round"/>
+  <path d="M20.9 17.6 23.8 17.3 23.5 20.2" fill="none" stroke="#9fc0dd" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

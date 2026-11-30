@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Réinitialisation du contexte d'un coéquipier",
+    "description": "Ajoute l'outil subagent_context_reset : le lead retire la conversation d'un coéquipier de l'historique du modèle, tandis que le journal de session et la transcription de l'interface web conservent tous les messages précédents. L'outil remplace la surface visible par le modèle après le prompt système rendu par un avis, le brief du lead et une ligne « attends les instructions », de sorte que le coéquipier démarre son instruction suivante avec un contexte propre tout en connaissant encore son rôle, son répertoire de projet et son id de session. Un coéquipier en cours d'exécution est refusé, car le remplacement a lieu entre les étapes. Un coéquipier terminé est déchargé et sa session est fermée en écriture ; l'outil le réveille donc d'abord par un court message d'attente et applique la réinitialisation avant que ce message n'entre dans son contexte ; ce réveil coûte une requête de modèle supplémentaire et sa réponse n'est pas rapportée au lead. Les fichiers d'instructions de l'espace de travail, comme AGENTS.md, sont réinjectés automatiquement à l'étape suivante. L'outil n'est visible que pour la racine de l'arbre (le lead), et la cible doit être un membre de l'arbre de l'appelant. Rien n'est supprimé : les événements antérieurs restent dans le journal en ajout seul.",
+    "detail": "docs/DETAIL.md"
+  }
+}

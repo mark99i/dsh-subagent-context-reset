@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Teammate context reset",
+    "description": "Adds the subagent_context_reset tool: the lead drops one teammate's conversation from the model history while the session log and the Web UI transcript keep every earlier message. The tool replaces the model-visible surface after the rendered system prompt with a notice, the lead's brief, and a wait-for-instructions line, so the teammate starts its next instruction with a clean context that still knows its role, project directory, and session id. A running teammate is refused, because the replacement happens between steps. A finished teammate is disposed and its Session is append-closed, so the tool first wakes it with a short wait message and applies the reset before that message enters its context; the wake costs one extra model request and its answer is not reported to the lead. Workspace instruction files such as AGENTS.md are re-injected automatically on the next step. The tool is visible to the tree root only, and the target must be a member of the caller's tree. Nothing is deleted: the earlier events stay in the append-only log.",
+    "detail": "docs/DETAIL.md"
+  }
+}

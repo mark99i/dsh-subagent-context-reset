@@ -1,0 +1,20 @@
+# dsh-subagent-context-reset: the `subagent_context_reset` tool.
+#
+# One Host row. It registers `subagent_context_reset`, which shadows one
+# teammate's model-visible conversation surface (the same surface replace
+# operation the compaction seam uses) and appends a replacement brief: the lead's
+# text, the teammate's project directory, and a wait-for-instructions line. The
+# append-only Session log and the Web UI transcript keep every earlier message.
+#
+# The tool is registered for the tree root (the lead) only. A resident idle
+# teammate is reset inside runMaintenance(); a disposed teammate is first woken
+# with the `wakeText` message so its Session becomes writable, and the reset is
+# applied from an agent/created listener before that message enters its context.
+#
+# Optional config:
+#   wakeText: the wake message; the schema default asks the teammate to wait and
+#     answer nothing else.
+- insert:
+    - id: tool-subagent-context-reset
+      name: dsh-subagent-context-reset
+      config: {}

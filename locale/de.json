@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Kontext-Reset für Teammates",
+    "description": "Fügt das Werkzeug subagent_context_reset hinzu: Der Lead nimmt die Unterhaltung eines Teammates aus dem Modellverlauf, während Sitzungsprotokoll und Web-UI-Transkript jede frühere Nachricht behalten. Das Werkzeug ersetzt die modellsichtbare Oberfläche nach dem gerenderten System-Prompt durch einen Hinweis, das Briefing des Leads und eine Zeile „auf Anweisungen warten“, sodass das Teammate die nächste Anweisung mit sauberem Kontext beginnt und weiterhin seine Rolle, sein Projektverzeichnis und seine Sitzungs-ID kennt. Ein laufendes Teammate wird abgelehnt, weil die Ersetzung zwischen den Schritten erfolgt. Ein beendetes Teammate ist entladen und seine Sitzung ist schreibgeschützt, daher weckt das Werkzeug es zuerst mit einer kurzen Wartenachricht und wendet den Reset an, bevor diese Nachricht in den Kontext gelangt; dieses Wecken kostet eine zusätzliche Modellanfrage, und seine Antwort wird dem Lead nicht gemeldet. Arbeitsbereichs-Anweisungsdateien wie AGENTS.md werden im nächsten Schritt automatisch erneut eingefügt. Das Werkzeug ist nur für die Wurzel des Baums (den Lead) sichtbar, und das Ziel muss ein Mitglied des Baums des Aufrufers sein. Nichts wird gelöscht: Die früheren Ereignisse bleiben im ausschließlich anhängenden Protokoll.",
+    "detail": "docs/DETAIL.md"
+  }
+}

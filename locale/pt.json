@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Redefinição de contexto do colega",
+    "description": "Adiciona a ferramenta subagent_context_reset: o líder remove a conversa de um colega do histórico do modelo, enquanto o log da sessão e a transcrição da interface web mantêm todas as mensagens anteriores. A ferramenta substitui a superfície visível ao modelo depois do prompt de sistema renderizado por um aviso, o resumo do líder e uma linha de «aguarde instruções», de modo que o colega inicia a próxima instrução com um contexto limpo, mas ainda conhece o seu papel, o diretório do projeto e o id da sessão. Um colega em execução é recusado, porque a substituição acontece entre etapas. Um colega terminado é descarregado e a sua sessão fica fechada para escrita, então a ferramenta primeiro o desperta com uma mensagem curta de espera e aplica a redefinição antes que essa mensagem entre no contexto; o despertar custa uma requisição extra ao modelo e a sua resposta não é reportada ao líder. Arquivos de instruções do workspace, como AGENTS.md, são reinjetados automaticamente na etapa seguinte. A ferramenta é visível apenas para a raiz da árvore (o líder), e o alvo deve ser membro da árvore de quem chama. Nada é apagado: os eventos anteriores permanecem no log somente de acréscimo.",
+    "detail": "docs/DETAIL.md"
+  }
+}
