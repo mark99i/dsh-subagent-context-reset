@@ -52,7 +52,7 @@
           "source": {
             "type": "git",
             "url": "https://github.com/mark99i/dsh-subagent-context-reset",
-            "commit": "PENDING_COMMIT"
+            "commit": "2bc0c8353636a51893792b1e2e761fcaa5cda6ce"
           },
           "engines": {
             "dsh": ">=0.2.2-rc.5 <0.3.0"
