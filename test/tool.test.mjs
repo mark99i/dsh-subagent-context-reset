@@ -3,8 +3,9 @@
  *
  * The fakes model only the contract the tool uses: a live-agent registry, a
  * subagent tree/name service, a working-directory service, and a Session whose
- * surface is an array of seqs. The real surface fold is covered by the live
- * end-to-end checks recorded in the README.
+ * surface is an array of seqs. The real surface fold is covered by
+ * `session-contract.test.mjs`; the resume ordering that makes a deferred reset
+ * land before the next instruction is covered by the live checks in the README.
  */
 
 import assert from 'node:assert/strict'
@@ -38,7 +39,7 @@ function fakeSession(id, { nodes = [], directory = '/work/project', append } = {
 
 /** A fake live Agent with an idle maintenance phase. */
 function fakeAgent(id, { status = 'idle', session = fakeSession(id), maintenanceError } = {}) {
-  const agent = {
+  return {
     id,
     status,
     session,
@@ -48,19 +49,18 @@ function fakeAgent(id, { status = 'idle', session = fakeSession(id), maintenance
       return task(new AbortController().signal)
     },
   }
-  return agent
 }
 
 /**
  * Build a plugin context around a fake world.
- * @param options - tree roots, live agents, resolution table, wake behavior.
- * @returns the context plus the captured registration and listeners.
+ * @param options - tree roots, live agents, resolution table, and wake spy.
+ * @returns the context plus the captured registration and an `agent/created` emitter.
  */
-function world({ roots, live = new Map(), names = new Map(), sendMessage } = {}) {
+function world({ roots, live = new Map(), names = new Map(), onWake } = {}) {
   const listeners = new Map()
   let registered
   const ctx = {
-    logger: { warn() {} },
+    logger: { warn() {}, info() {} },
     workingDirectory: { get: session => session.directory ?? '/work/project' },
     agents: { get: id => live.get(id) },
     subagents: {
@@ -74,7 +74,12 @@ function world({ roots, live = new Map(), names = new Map(), sendMessage } = {})
         if (root === undefined) throw new Error('agent has no active runtime owner')
         return root
       },
-      ...(sendMessage === undefined ? {} : { sendMessage }),
+      // Any wake attempt fails the test: a deferred reset must never resume the
+      // target with a synthetic turn.
+      async sendMessage(...args) {
+        if (onWake !== undefined) onWake(...args)
+        throw new Error('unexpected sendMessage: a deferred reset must not wake the target')
+      },
     },
     tools: {
       register(tool, options) {
@@ -132,7 +137,7 @@ test('the tool is registered for the tree root only', () => {
   assert.equal(registered.options.when({ agent: orphan }), false)
 })
 
-test('an idle resident teammate has its history replaced and gets the brief', async () => {
+test('an idle resident teammate is reset immediately and gets the brief', async () => {
   const { root, teammate, world: w } = oneTeammateWorld({ nodes: [0, 1, 2, 3] })
   const result = await run(w.registered(), root, {
     agent: 'reviewer',
@@ -141,10 +146,9 @@ test('an idle resident teammate has its history replaced and gets the brief', as
   assert.deepEqual(result, {
     agent: 'reviewer',
     sessionId: TEAMMATE_ID,
-    mode: 'idle',
+    mode: 'immediate',
     applied: true,
     shadowedEvents: 3,
-    wakeSent: false,
   })
   const [replacement, brief] = teammate.session.appended
   assert.equal(replacement.type, 'user/message')
@@ -155,14 +159,18 @@ test('an idle resident teammate has its history replaced and gets the brief', as
   assert.equal(brief.opts.surfaceOp, 'append')
   const briefText = brief.data.content.map(block => block.text).join('\n')
   assert.match(briefText, /You review bundle packaging/)
-  assert.match(briefText, /\/work\/project/)
   assert.match(briefText, /reviewer/)
-  assert.match(briefText, /Wait for the lead's next instruction/)
+  assert.match(briefText, /The lead will send its next instruction/)
+  // The runtime-context snapshot carries the directory, and the Session id is
+  // runtime bookkeeping: the brief must not repeat either.
+  assert.doesNotMatch(briefText, /Project directory/)
+  assert.doesNotMatch(briefText, /session id/i)
 })
 
 test('a surface with only the head pushes the brief without a replacement', async () => {
   const { root, teammate, world: w } = oneTeammateWorld({ nodes: [0] })
   const result = await run(w.registered(), root, { agent: 'reviewer' })
+  assert.equal(result.mode, 'immediate')
   assert.equal(result.shadowedEvents, 0)
   assert.equal(teammate.session.appended.length, 1)
   assert.equal(teammate.session.appended[0].opts.surfaceOp, 'append')
@@ -206,81 +214,52 @@ test('a teammate cannot reset the lead', async () => {
   )
 })
 
-test('a disposed teammate is woken and reset before its wake turn starts', async () => {
+test('a disposed teammate gets a deferred reset and is never woken', async () => {
+  const root = fakeAgent(ROOT_ID)
+  const roots = new Map([[ROOT_ID, root], [DORMANT_ID, root]])
+  const live = new Map([[ROOT_ID, root]])
+  const names = new Map([['lead', ROOT_ID], ['dormant', DORMANT_ID]])
+  const w = world({ roots, live, names })
+  const result = await run(w.registered(), root, { agent: 'dormant', brief: 'Ship the report.' })
+  assert.deepEqual(result, {
+    agent: 'dormant',
+    sessionId: DORMANT_ID,
+    mode: 'deferred',
+    applied: false,
+    shadowedEvents: 0,
+  })
+  // Nothing was written and no synthetic activation was requested.
+  assert.equal(live.size, 1)
+})
+
+test('the deferred reset is applied once, from the next activation, before its input', async () => {
   const root = fakeAgent(ROOT_ID)
   const dormantSession = fakeSession(DORMANT_ID, { nodes: [0, 1, 2] })
   const roots = new Map([[ROOT_ID, root], [DORMANT_ID, root]])
   const live = new Map([[ROOT_ID, root]])
   const names = new Map([['lead', ROOT_ID], ['dormant', DORMANT_ID]])
-  const wakes = []
-  let w
-  const sendMessage = async (_caller, targetId, content) => {
-    wakes.push({ targetId, content })
-    // A cold resume announces the restored Agent before the message is admitted.
-    const restored = fakeAgent(targetId, { session: dormantSession })
-    live.set(targetId, restored)
-    roots.set(targetId, root)
-    await w.emitCreated(restored)
-    return 'message-1'
-  }
-  w = world({ roots, live, names, sendMessage })
-  const result = await run(w.registered(), root, { agent: 'dormant', brief: 'Ship the report.' })
-  assert.deepEqual(result, {
-    agent: 'dormant',
-    sessionId: DORMANT_ID,
-    mode: 'awakened',
-    applied: true,
-    shadowedEvents: 2,
-    wakeSent: true,
-  })
-  assert.equal(wakes.length, 1)
-  assert.equal(wakes[0].targetId, DORMANT_ID)
-  assert.equal(wakes[0].content[0].type, 'text')
-  assert.match(wakes[0].content[0].text, /Context was reset by the lead/)
+  const w = world({ roots, live, names })
+  await run(w.registered(), root, { agent: 'dormant', brief: 'Ship the report.' })
+  assert.equal(dormantSession.appended.length, 0)
+
+  // The next real resume announces the restored Agent; the reset runs there.
+  const restored = fakeAgent(DORMANT_ID, { session: dormantSession })
+  live.set(DORMANT_ID, restored)
+  await w.emitCreated(restored)
   assert.deepEqual(
     dormantSession.appended.map(event => event.opts.surfaceOp === 'append' ? 'append' : 'replace'),
     ['replace', 'append'],
   )
+  const briefText = dormantSession.appended[1].data.content.map(block => block.text).join('\n')
+  assert.match(briefText, /Ship the report/)
+
+  // A second activation must not apply it again.
+  const again = fakeAgent(DORMANT_ID, { session: fakeSession(DORMANT_ID, { nodes: [0, 1] }) })
+  await w.emitCreated(again)
+  assert.equal(again.session.appended.length, 0)
 })
 
-test('a wake that finds the teammate already resident resets it directly', async () => {
-  const root = fakeAgent(ROOT_ID)
-  const dormantSession = fakeSession(DORMANT_ID, { nodes: [0, 1] })
-  const roots = new Map([[ROOT_ID, root], [DORMANT_ID, root]])
-  const live = new Map([[ROOT_ID, root]])
-  const names = new Map([['lead', ROOT_ID], ['dormant', DORMANT_ID]])
-  const sendMessage = async (_caller, targetId) => {
-    // Resident without a new creation announcement.
-    live.set(targetId, fakeAgent(targetId, { session: dormantSession }))
-    return 'message-1'
-  }
-  const w = world({ roots, live, names, sendMessage })
-  const result = await run(w.registered(), root, { agent: 'dormant' })
-  assert.equal(result.mode, 'awakened')
-  assert.equal(result.applied, true)
-  assert.equal(result.shadowedEvents, 1)
-})
-
-test('a wake failure is reported and leaves no pending reset', async () => {
-  const root = fakeAgent(ROOT_ID)
-  const roots = new Map([[ROOT_ID, root], [DORMANT_ID, root]])
-  const live = new Map([[ROOT_ID, root]])
-  const names = new Map([['lead', ROOT_ID], ['dormant', DORMANT_ID]])
-  const sendMessage = async () => {
-    throw new Error('subagent "session-dormant" has no supported continuation state')
-  }
-  const w = world({ roots, live, names, sendMessage })
-  await assert.rejects(
-    () => run(w.registered(), root, { agent: 'dormant' }),
-    /cannot wake dormant to reset its context/,
-  )
-  // The failed wake must not leave a reset that a later unrelated creation applies.
-  const unrelated = fakeAgent(DORMANT_ID, { session: fakeSession(DORMANT_ID, { nodes: [0, 1] }) })
-  await w.emitCreated(unrelated)
-  assert.equal(unrelated.session.appended.length, 0)
-})
-
-test('a reset failure during creation is contained and reported to the caller', async () => {
+test('a deferred reset that fails during creation is contained and dropped', async () => {
   const root = fakeAgent(ROOT_ID)
   const failingSession = fakeSession(DORMANT_ID, {
     nodes: [0, 1],
@@ -289,23 +268,47 @@ test('a reset failure during creation is contained and reported to the caller', 
   const roots = new Map([[ROOT_ID, root], [DORMANT_ID, root]])
   const live = new Map([[ROOT_ID, root]])
   const names = new Map([['lead', ROOT_ID], ['dormant', DORMANT_ID]])
-  let w
-  const sendMessage = async (_caller, targetId) => {
-    const restored = fakeAgent(targetId, { session: failingSession })
-    live.set(targetId, restored)
-    // Must not throw: a listener failure cannot fail the teammate's creation.
-    await w.emitCreated(restored)
-    return 'message-1'
-  }
-  w = world({ roots, live, names, sendMessage })
-  await assert.rejects(
-    () => run(w.registered(), root, { agent: 'dormant' }),
-    /resumed but the context reset could not be applied/,
-  )
+  const w = world({ roots, live, names })
+  await run(w.registered(), root, { agent: 'dormant' })
+  const restored = fakeAgent(DORMANT_ID, { session: failingSession })
+  live.set(DORMANT_ID, restored)
+  // Listener failures cannot fail the teammate's creation.
+  await w.emitCreated(restored)
+  // The pending entry is consumed, so a later activation does not retry it.
+  const later = fakeAgent(DORMANT_ID, { session: fakeSession(DORMANT_ID, { nodes: [0, 1] }) })
+  await w.emitCreated(later)
+  assert.equal(later.session.appended.length, 0)
 })
 
-test('Config carries only the wake text with a usable default', () => {
-  const resolved = new Config({})
-  assert.equal(typeof resolved.wakeText, 'string')
-  assert.match(resolved.wakeText, /wait for the lead's next instruction/i)
+test('a resume that lands between lookup and record application resets in place', async () => {
+  const root = fakeAgent(ROOT_ID)
+  const dormantSession = fakeSession(DORMANT_ID, { nodes: [0, 1] })
+  const restored = fakeAgent(DORMANT_ID, { session: dormantSession })
+  const roots = new Map([[ROOT_ID, root], [DORMANT_ID, root]])
+  const live = new Map([[ROOT_ID, root]])
+  const names = new Map([['lead', ROOT_ID], ['dormant', DORMANT_ID]])
+  const w = world({ roots, live, names })
+  // Simulate a concurrent resume by making the second registry lookup see a live agent.
+  let lookups = 0
+  ctxAgentsGetOverride(w.ctx, () => { lookups += 1 }, () => {
+    if (lookups >= 2) live.set(DORMANT_ID, restored)
+  })
+  const result = await run(w.registered(), root, { agent: 'dormant' })
+  assert.equal(result.mode, 'immediate')
+  assert.equal(result.applied, true)
+  assert.equal(dormantSession.appended.length, 2)
+})
+
+/** Wrap one world's `agents.get` so the test can model a resume racing the lookup. */
+function ctxAgentsGetOverride(ctx, onGet, beforeEach) {
+  const original = ctx.agents.get
+  ctx.agents.get = id => {
+    onGet(id)
+    beforeEach(id)
+    return original(id)
+  }
+}
+
+test('Config takes no options', () => {
+  assert.deepEqual({ ...new Config({}) }, {})
 })

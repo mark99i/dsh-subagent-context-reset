@@ -17,30 +17,39 @@
  * request and is not conversation state.
  *
  * AFTER THE RESET. One appended `user/message` carries the lead's brief: who the
- * teammate is, its project directory, and the instruction to wait. It uses this
+ * teammate is, and the instruction to wait. It uses this
  * plugin's own message source kind with `form: 'instructions'`, so the stock
  * Chat renderer shows it as a context row without any Client half. Workspace
  * instruction files (AGENTS.md) are not pushed here: `dsh-agent-instructions`
  * re-detects a missing baseline on the next `agent/pre-step` and re-injects the
  * chain itself.
  *
- * TIMING. A live Agent owns a writable Session; a teammate that already settled
- * was disposed and its Session is append-closed, so a `sendMessage` is what
- * makes the target writable again: it cold-resumes the child, and the reset is
- * applied from an `agent/created` listener, which runs after the Session is
- * entered and announced and before the loop releases the queued wake message.
- * A resident but idle target is reset inside `runMaintenance()`, which claims
- * the idle phase so no waking input can race the replacement. A running target
- * is refused: replacing the surface mid-turn would shadow the tool call whose
- * result the step is still going to append.
+ * TIMING — NO SYNTHETIC TURN. A live Agent owns a writable Session; a teammate
+ * that already settled was disposed and its Session is append-closed. Waking it
+ * with a `sendMessage` would create a real activation whose settlement the
+ * subagent manager reports to the parent as "background subagent finished",
+ * right after the lead's own instruction — a misleading notice plus one wasted
+ * model request. So a dormant target is never woken: the reset is deferred,
+ * remembered for the host process, and applied from an `agent/created` listener
+ * when the teammate is resumed for its next real turn. That listener runs after
+ * the Session is entered and announced and before the resumed Agent's queued
+ * input is admitted, so the replacement lands strictly before the new
+ * instruction; the instruction then becomes the first message of the new
+ * context. A resident idle target is reset in place inside `runMaintenance()`,
+ * which claims the idle phase so no waking input can race the replacement. A
+ * running target is refused: replacing the surface mid-turn would shadow the
+ * tool call whose result the step is still going to append.
  *
- * SCOPE. `subagents.resolveName()` returns any bare token as a Session id, so
- * authority is checked twice: only the tree root (the lead) may call the tool at
- * all, and a live target must report the same tree root. A name that is not in
- * the caller's catalog is resolved by the subagent manager during the cold
- * resume, which refuses a non-member before any Session is written.
+ * SCOPE. `subagents.resolveName()` returns any bare token as a Session id, so a
+ * live target is authorized by the tree-root comparison, and the tool itself is
+ * registered for the tree root only. A disposed target that is not a member is
+ * rejected by the subagent manager during the cold resume.
  *
- * @module @mark99i/dsh-subagent-context-reset
+ * PENDING LIFETIME. The pending reset lives in this Host process. If DSH
+ * restarts before the teammate's next turn, the intent is dropped; the caller
+ * can simply repeat the call.
+ *
+ * @module dsh-subagent-context-reset
  */
 
 import { createUserMessage } from '@deepseek-ai/dsh-llm/message'
@@ -51,7 +60,7 @@ import z from '@deepseek-ai/schemastery'
 export const name = 'subagent-context-reset'
 
 /** Host services this plugin needs at call time. */
-export const inject = ['tools', 'agents', 'subagents', 'workingDirectory']
+export const inject = ['tools', 'agents', 'subagents']
 
 /** Model-facing tool name. */
 const TOOL_NAME = 'subagent_context_reset'
@@ -59,30 +68,12 @@ const TOOL_NAME = 'subagent_context_reset'
 /** Message source kind this plugin owns for both of its message nodes. */
 const SOURCE_KIND = 'subagent-context-reset'
 
-/** Default wake prompt that carries the target through a cold resume. */
-const DEFAULT_WAKE_TEXT =
-  'Context was reset by the lead. Do not start, repeat, or resume any work. '
-  + 'Wait for the lead\'s next instruction and answer nothing else.'
-
 /** Loader schema for the bundle row's `config`. */
-export const Config = z.object({
-  // Delivered to a disposed teammate so it resumes and accepts the reset write.
-  wakeText: z.string().default(DEFAULT_WAKE_TEXT),
-})
+export const Config = z.object({})
 
 /** Error message of an unknown failure, without assuming an Error instance. */
 function messageOf(error) {
   return error instanceof Error ? error.message : String(error)
-}
-
-/** Read the project directory for one Session, tolerating a missing provider. */
-function directoryOf(ctx, session) {
-  try {
-    const directory = ctx.workingDirectory.get(session)
-    return typeof directory === 'string' && directory !== '' ? directory : undefined
-  } catch {
-    return undefined
-  }
 }
 
 /** Resolve the live tree root of one Agent, or throw a model-facing error. */
@@ -98,29 +89,25 @@ function treeRootOf(ctx, agent) {
 }
 
 /**
- * Build the brief that replaces the teammate's conversation context.
- * @param options - display name, brief text, and the target Agent (live at write time).
- * @param options.ctx - plugin context providing the working-directory service.
+ * Build the brief that replaces the teammate's conversation context. The project
+ * directory and the Session id are deliberately omitted: the harness re-injects
+ * the current working directory in its runtime-context snapshot after the reset,
+ * and the Session id is runtime bookkeeping the teammate does not need.
+ * @param options - display name and lead-authored brief text.
  * @param options.displayName - model-facing name the lead used.
  * @param options.brief - optional lead-authored brief; already trimmed.
- * @param options.agent - live target Agent owning the Session being rewritten.
  * @returns the model-facing brief text.
  */
-function buildBrief({ ctx, displayName, brief, agent }) {
-  const session = agent.session
-  const directory = directoryOf(ctx, session)
-  const sessionId = typeof session.header?.id === 'string' ? session.header.id : undefined
+function buildBrief({ displayName, brief }) {
   const lines = [
     'Context reset: the lead removed everything before this message from your context. '
       + 'Earlier work still exists in the session log the lead can see, but it is not part of your history.',
     `You are ${displayName}, a teammate in the lead's subagent tree.`,
+    'Workspace instruction files (AGENTS.md) are re-added automatically when the composition loads them.',
   ]
-  if (directory !== undefined) lines.push(`Project directory: ${directory}`)
-  if (sessionId !== undefined) lines.push(`Your session id: ${sessionId}`)
-  lines.push('Workspace instruction files (AGENTS.md) are re-added automatically when the composition loads them.')
   if (brief !== undefined && brief !== '') lines.push(`The lead's brief for you:\n${brief}`)
   lines.push(
-    'Do not resume, repeat, or guess at earlier work. Wait for the lead\'s next instruction.',
+    'Do not resume, repeat, or guess at earlier work. The lead will send its next instruction right after this reset.',
   )
   return lines.join('\n\n')
 }
@@ -130,12 +117,11 @@ function buildBrief({ ctx, displayName, brief, agent }) {
  * Safe only when no step is in flight for the target: the caller has claimed
  * either the idle phase (`runMaintenance`) or the creation announcement
  * (`agent/created`), and the Session is live in both cases.
- * @param ctx - plugin context providing the working-directory service.
  * @param agent - live target Agent whose Session is rewritten.
- * @param request - display name, brief, and the observed node count for reporting.
+ * @param request - display name and brief.
  * @returns what the reset changed.
  */
-function applyReset(ctx, agent, request) {
+function applyReset(agent, request) {
   const { session } = agent
   const nodes = session.surface.nodes
   let shadowedEvents = 0
@@ -156,62 +142,89 @@ function applyReset(ctx, agent, request) {
     })
     shadowedEvents = shadowedSeqs.length
   }
-  const briefText = buildBrief({ ctx, displayName: request.displayName, brief: request.brief, agent })
+  const briefText = buildBrief({ displayName: request.displayName, brief: request.brief })
   session.append('user/message', createUserMessage({
     content: [{ type: 'text', text: briefText }],
     source: { kind: SOURCE_KIND, form: 'instructions' },
   }), { surfaceOp: 'append' })
-  return { shadowedEvents, briefPushed: true }
+  return { shadowedEvents }
 }
 
 /** Claim the idle phase of a resident target and rewrite its conversation surface. */
-async function resetIdleTarget(ctx, agent, request) {
+async function resetIdleTarget(agent, request) {
   // Throws synchronously when a turn or another maintenance task owns the agent.
-  return agent.runMaintenance(async () => applyReset(ctx, agent, request))
+  return agent.runMaintenance(async () => applyReset(agent, request))
 }
 
 /**
  * Register `subagent_context_reset`.
  * @param ctx - context carrying the tools, agent, subagent, and directory services.
- * @param config - validated row config.
+ * @param config - validated row config (no options).
  */
 export function apply(ctx, config = {}) {
-  const wakeText = typeof config.wakeText === 'string' && config.wakeText.trim() !== ''
-    ? config.wakeText.trim()
-    : DEFAULT_WAKE_TEXT
+  void config
 
-  /** Resets waiting for one cold resume, keyed by the target Session id. */
+  /** Resets waiting for the target's next activation, keyed by Session id. */
   const pendingResets = new Map()
 
-  // A pending reset runs after the Session is entered and announced, and before
-  // the loop releases the wake message that caused the resume.
+  // A deferred reset runs after the resumed Session is entered and announced,
+  // and before the loop releases the input that caused the resume.
   ctx.on('agent/created', async (payload) => {
     const agent = payload.agent
     const request = pendingResets.get(agent.session.id)
     if (request === undefined) return
     pendingResets.delete(agent.session.id)
     try {
-      request.outcome = { ok: true, ...applyReset(ctx, agent, request) }
+      const outcome = applyReset(agent, request)
+      ctx.logger.info(
+        `subagent_context_reset: deferred reset applied to "${agent.session.id}" (${outcome.shadowedEvents} events shadowed)`,
+      )
     } catch (error) {
       // A listener failure must not fail the teammate's creation.
-      request.outcome = { ok: false, error }
       ctx.logger.warn(
-        `subagent_context_reset: could not reset "${agent.session.id}": ${messageOf(error)}`,
+        `subagent_context_reset: could not apply the deferred reset to "${agent.session.id}": ${messageOf(error)}`,
       )
     }
   })
+
+  /**
+   * Reset one live, idle, in-tree target in place.
+   * @param agent - live target Agent.
+   * @param request - display name and brief.
+   * @param callerRoot - the caller's live tree root, for the membership check.
+   * @param targetId - target Session id, echoed in the result.
+   * @returns the tool result.
+   */
+  async function resetNow(agent, request, callerRoot, targetId) {
+    const targetRoot = treeRootOf(ctx, agent)
+    if (targetRoot.id !== callerRoot.id) {
+      throw new Error(
+        `${request.displayName} is outside your subagent tree; only members of your own tree can be reset`,
+      )
+    }
+    if (agent.status !== 'idle') {
+      throw new Error(
+        `${request.displayName} is running; ${TOOL_NAME} replaces model history between steps, so wait for it to `
+        + 'settle or cancel it first',
+      )
+    }
+    const outcome = await resetIdleTarget(agent, request)
+    return {
+      agent: request.displayName,
+      sessionId: targetId,
+      mode: 'immediate',
+      applied: true,
+      shadowedEvents: outcome.shadowedEvents,
+    }
+  }
 
   const tool = defineTool({
     name: TOOL_NAME,
     description:
       'Reset one teammate\'s conversation context without deleting its history. Everything after the rendered system '
       + 'prompt is hidden from the teammate\'s model history and replaced by a short notice plus a brief you supply; '
-      + 'the session log and the Web UI transcript keep every earlier message. Use list_agents for the name. A '
-      + 'finished teammate is disposed, so the tool wakes it with a short "wait for instructions" message first and '
-      + 'applies the reset before that message enters its context; a running teammate is refused, and the target must '
-      + 'be a member of your own subagent tree. The tool adds one model request for a cold teammate (the wake turn) '
-      + 'and is available to the tree root only. Workspace instruction files are re-injected automatically by the '
-      + 'instructions plugin on the next step.',
+      + 'the session log and the Web UI transcript keep every earlier message. Use list_agents for the name. '
+      + 'Use this to clear the context of previous tasks when the new task is not related to them.',
     parameters: {
       agent: {
         type: 'string',
@@ -222,7 +235,7 @@ export function apply(ctx, config = {}) {
         type: 'string',
         description:
           'What the teammate should know after the reset: its role, the project or task it belongs to, and any '
-          + 'standing constraint. Prefer a few short lines; the resetted teammate starts from this text.',
+          + 'standing constraint. Prefer a few short lines; the reset teammate starts from this text.',
       },
     },
     output: {
@@ -232,18 +245,23 @@ export function apply(ctx, config = {}) {
         properties: {
           agent: { type: 'string', required: true },
           sessionId: { type: 'string', required: true },
-          mode: { type: 'string', required: true, enum: ['idle', 'awakened'] },
+          mode: { type: 'string', required: true, enum: ['immediate', 'deferred'] },
           applied: { type: 'boolean', required: true },
           shadowedEvents: { type: 'integer', required: true },
-          wakeSent: { type: 'boolean', required: true },
         },
       },
       render(_args, value) {
+        if (value.mode === 'deferred') {
+          return [{
+            type: 'text',
+            text: `context reset for ${value.agent} is deferred: it will be applied before that teammate's next turn. `
+              + 'Send your instruction now; it becomes the first message of the new context.',
+          }]
+        }
         const hidden = value.shadowedEvents === 0
           ? 'no conversation events were left to hide'
           : `${value.shadowedEvents} conversation event${value.shadowedEvents === 1 ? '' : 's'} hidden from the model`
-        const wake = value.wakeSent ? '; the teammate was woken and will wait for instructions' : ''
-        return [{ type: 'text', text: `context reset for ${value.agent}: ${hidden}${wake}` }]
+        return [{ type: 'text', text: `context reset for ${value.agent}: ${hidden}` }]
       },
     },
     async execute(args, exec) {
@@ -267,88 +285,29 @@ export function apply(ctx, config = {}) {
       if (targetId === caller.id) {
         throw new Error(`${TOOL_NAME} resets teammates, not the calling agent's own Session`)
       }
+      const request = { displayName, brief }
 
       const live = ctx.agents.get(targetId)
       if (live !== undefined) {
-        const targetRoot = treeRootOf(ctx, live)
-        if (targetRoot.id !== callerRoot.id) {
-          throw new Error(`${displayName} is outside your subagent tree; only members of your own tree can be reset`)
-        }
-        if (live.status !== 'idle') {
-          throw new Error(
-            `${displayName} is running; ${TOOL_NAME} replaces model history between steps, so wait for it to settle `
-            + 'or cancel it first',
-          )
-        }
-        const request = { displayName, brief }
-        const outcome = await resetIdleTarget(ctx, live, request)
-        return {
-          agent: displayName,
-          sessionId: targetId,
-          mode: 'idle',
-          applied: true,
-          shadowedEvents: outcome.shadowedEvents,
-          wakeSent: false,
-        }
+        return await resetNow(live, request, callerRoot, targetId)
       }
 
-      // A disposed teammate has an append-closed Session: wake it so the reset
-      // lands through the `agent/created` listener before its wake turn starts.
-      const request = { displayName, brief, outcome: undefined }
+      // A disposed teammate has an append-closed Session: remember the reset and
+      // let the next real resume apply it, instead of waking the teammate with a
+      // synthetic turn whose settlement would be reported back to the lead.
       pendingResets.set(targetId, request)
-      let wakeSent = false
-      try {
-        await ctx.subagents.sendMessage(caller, targetId, [{ type: 'text', text: wakeText }], {
-          signal: exec.signal,
-        })
-        wakeSent = true
-      } catch (error) {
-        throw new Error(
-          `cannot wake ${displayName} to reset its context: ${messageOf(error)}`,
-          { cause: error },
-        )
-      } finally {
-        if (!wakeSent) pendingResets.delete(targetId)
-      }
-
-      // No announced Agent means the target was already resident: reset it directly.
-      if (pendingResets.has(targetId)) {
+      // A concurrent resume may have landed between the lookup and the record.
+      const raced = ctx.agents.get(targetId)
+      if (raced !== undefined) {
         pendingResets.delete(targetId)
-        const resident = ctx.agents.get(targetId)
-        if (resident === undefined) {
-          throw new Error(
-            `${displayName} accepted the wake message but has no live Agent, so its context could not be reset`,
-          )
-        }
-        if (resident.status !== 'idle') {
-          throw new Error(
-            `${displayName} started working before the reset could be applied; retry after it settles`,
-          )
-        }
-        const outcome = await resetIdleTarget(ctx, resident, request)
-        return {
-          agent: displayName,
-          sessionId: targetId,
-          mode: 'awakened',
-          applied: true,
-          shadowedEvents: outcome.shadowedEvents,
-          wakeSent: true,
-        }
-      }
-
-      if (request.outcome === undefined || !request.outcome.ok) {
-        throw new Error(
-          `${displayName} resumed but the context reset could not be applied`
-          + (request.outcome === undefined ? '' : `: ${messageOf(request.outcome.error)}`),
-        )
+        return await resetNow(raced, request, callerRoot, targetId)
       }
       return {
         agent: displayName,
         sessionId: targetId,
-        mode: 'awakened',
-        applied: true,
-        shadowedEvents: request.outcome.shadowedEvents,
-        wakeSent: true,
+        mode: 'deferred',
+        applied: false,
+        shadowedEvents: 0,
       }
     },
   })

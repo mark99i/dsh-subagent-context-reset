@@ -1,6 +1,6 @@
 {
   "name": "dsh-subagent-context-reset",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "Adds the subagent_context_reset tool, which drops one teammate's conversation from its model history while the session log and the Web UI transcript keep every message",
   "license": "MIT",
