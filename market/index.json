@@ -47,6 +47,18 @@
       },
       "versions": [
         {
+          "version": "0.2.1",
+          "publishTimestamp": 1797299872,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/mark99i/dsh-subagent-context-reset",
+            "commit": "aba7ff1c78ff25b6972f5cdd66b43549879f8701"
+          },
+          "engines": {
+            "dsh": "*"
+          }
+        },
+        {
           "version": "0.2.0",
           "publishTimestamp": 1796314194,
           "source": {
