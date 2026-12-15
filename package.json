@@ -1,12 +1,30 @@
 {
   "name": "dsh-subagent-context-reset",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "module",
   "description": "Adds the subagent_context_reset tool, which drops one teammate's conversation from its model history while the session log and the Web UI transcript keep every message",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mark99i/dsh-subagent-context-reset.git"
+  },
+  "engines": {
+    "dsh": "*"
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "*"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-llm": "*",
+    "@deepseek-ai/dsh-tools": "*"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-llm": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-tools": {
+      "optional": true
+    }
   },
   "exports": {
     ".": "./index.js",
@@ -28,9 +46,6 @@
     "bundle": {
       "patch": "./cordis.patch.yml"
     }
-  },
-  "engines": {
-    "dsh": ">=0.2.2-rc.5 <0.3.0"
   },
   "scripts": {
     "test": "node --import=./test/loader.mjs --test test/"

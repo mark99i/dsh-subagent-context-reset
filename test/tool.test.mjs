@@ -58,11 +58,11 @@ function fakeAgent(id, { status = 'idle', session = fakeSession(id), maintenance
  */
 function world({ roots, live = new Map(), names = new Map(), onWake } = {}) {
   const listeners = new Map()
-  let registered
+  let included
+  let legacy
   const ctx = {
     logger: { warn() {}, info() {} },
-    workingDirectory: { get: session => session.directory ?? '/work/project' },
-    agents: { get: id => live.get(id) },
+    agents: { get: id => live.get(id), list: () => [...live.values()] },
     subagents: {
       async resolveName(_caller, name) {
         const resolved = names.get(name)
@@ -82,9 +82,15 @@ function world({ roots, live = new Map(), names = new Map(), onWake } = {}) {
       },
     },
     tools: {
+      // DSH 0.3.x: per-Agent visibility through an included registry.
+      include(registry) {
+        included = registry
+        return () => { if (included === registry) included = undefined }
+      },
+      // DSH 0.2.x: global registration with the `when` predicate.
       register(tool, options) {
-        registered = { tool, options }
-        return () => { registered = undefined }
+        legacy = { tool, options }
+        return () => { if (legacy?.tool === tool) legacy = undefined }
       },
     },
     effect(fn) {
@@ -98,7 +104,24 @@ function world({ roots, live = new Map(), names = new Map(), onWake } = {}) {
   apply(ctx, {})
   return {
     ctx,
-    registered: () => registered,
+    /** Tool names the given Agent currently sees (whichever registration API the running DSH supports). */
+    visibleTo: (agent) => {
+      if (included !== undefined) return included.getAll(agent).map(tool => tool.name)
+      if (legacy === undefined) return []
+      let visible = false
+      try {
+        visible = legacy.options?.when?.({ agent }) === true
+      } catch {
+        visible = false
+      }
+      return visible ? [legacy.tool.name] : []
+    },
+    registered: () => {
+      const fromRegistry = included !== undefined
+        ? [...new Set([...live.values()].flatMap(agent => included.getAll(agent) ?? []))]
+        : []
+      return { tool: fromRegistry.find(tool => tool.name === 'subagent_context_reset') ?? legacy?.tool }
+    },
     emitCreated: async (agent) => {
       for (const listener of listeners.get('agent/created') ?? []) {
         await listener({ agent, source: 'resume' })
@@ -117,7 +140,7 @@ function oneTeammateWorld({ teammateStatus = 'idle', nodes = [0, 1, 2, 3] } = {}
   const roots = new Map([[ROOT_ID, root], [TEAMMATE_ID, root]])
   const live = new Map([[ROOT_ID, root], [TEAMMATE_ID, teammate]])
   const names = new Map([['lead', ROOT_ID], ['reviewer', TEAMMATE_ID]])
-  return { root, teammate, world: world({ roots, live, names }) }
+  return { root, teammate, roots, live, names, world: world({ roots, live, names }) }
 }
 
 /** Execute the registered tool as the given caller. */
@@ -125,16 +148,27 @@ async function run(registered, caller, args) {
   return registered.tool.execute(args, { agent: caller, signal: new AbortController().signal })
 }
 
-test('the tool is registered for the tree root only', () => {
-  const { root, teammate, world: w } = oneTeammateWorld()
-  const registered = w.registered()
-  assert.equal(registered.tool.name, 'subagent_context_reset')
-  assert.equal(registered.options.when({ agent: root }), true)
-  assert.equal(registered.options.when({ agent: teammate }), false)
-  assert.equal(registered.options.when({ agent: undefined }), false)
+test('the tool is visible to the tree root only', async () => {
+  const { root, teammate, roots, live, world: w } = oneTeammateWorld()
+  assert.deepEqual(w.visibleTo(root), ['subagent_context_reset'])
+  assert.deepEqual(w.visibleTo(teammate), [])
   // An agent whose runtime owner is unavailable is not offered the tool.
   const orphan = fakeAgent('session-orphan')
-  assert.equal(registered.options.when({ agent: orphan }), false)
+  live.set(orphan.id, orphan)
+  await w.emitCreated(orphan)
+  assert.deepEqual(w.visibleTo(orphan), [])
+  // An agent created after the plugin loaded is synced on its creation event.
+  const lateRoot = fakeAgent('session-late-root')
+  roots.set(lateRoot.id, lateRoot)
+  live.set(lateRoot.id, lateRoot)
+  await w.emitCreated(lateRoot)
+  assert.deepEqual(w.visibleTo(lateRoot), ['subagent_context_reset'])
+  // A late teammate stays without the tool.
+  const lateTeammate = fakeAgent('session-late-teammate')
+  roots.set(lateTeammate.id, lateRoot)
+  live.set(lateTeammate.id, lateTeammate)
+  await w.emitCreated(lateTeammate)
+  assert.deepEqual(w.visibleTo(lateTeammate), [])
 })
 
 test('an idle resident teammate is reset immediately and gets the brief', async () => {

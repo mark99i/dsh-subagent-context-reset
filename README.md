@@ -91,29 +91,44 @@ context.
   `https://raw.githubusercontent.com/mark99i/dsh-subagent-context-reset/main/market/index.json`
   in the Discover tab (requires the plugin-market bundle).
 - For local development the composed profile can link the checkout instead
-  (`link:/path/to/this/directory`). The plugin's `@deepseek-ai/*` imports resolve
-  from the DSH installation; `node_modules/@deepseek-ai/*` symlinks cover a linked
-  local directory, and the test loader shim covers a bare clone.
+  (`link:/path/to/this/directory`). The loader resolves the harness's
+  `@deepseek-ai/*` packages to the running installation through `peerDependencies`;
+  the only library dependency is `@deepseek-ai/schemastery`, which a linked
+  checkout needs available in its own `node_modules` (a plain clone uses the test
+  loader shim).
 
 ## Tests
 
 `npm test` runs the unit suite (`node --test`) with `test/loader.mjs`, a test-only
-module-resolution shim that maps `@deepseek-ai/*` to the DSH installation. It
-covers the registration gate, the immediate and deferred paths, every refusal case,
-the "a deferred reset never wakes the target" regression, single application, the
-failure containment, and an integration test against the real
-`@deepseek-ai/dsh-session` surface fold (the replacement is accepted, the log keeps
-the shadowed events, the system head is protected). No network, no running Host.
+module-resolution shim that maps `@deepseek-ai/*` to the DSH installation. The suite
+is version-agnostic and passes against 0.2.x and 0.3.x installations: point
+`DSH_MODULES` at another installation's `node_modules` to run it there (the default
+is the globally installed DSH). It covers the tool-visibility gate, the immediate and
+deferred paths, every refusal case, the "a deferred reset never wakes the target"
+regression, single application, the failure containment, and an integration test
+against the real surface fold (`@deepseek-ai/dsh-session` on 0.2.x,
+`@deepseek-ai/dsh-session-store` on 0.3.x): the replacement is accepted, the log
+keeps the shadowed events, the system head is protected. No network, no running
+Host.
 
 ## Verification status
 
-Live check on DSH 0.2.2-rc.5 with the deferred design: a teammate read a file with
-a unique token and reported it; `subagent_context_reset` returned
-`mode: "deferred"` without waking it; the instruction sent right after the call
-resumed the teammate, the reset landed first (the log kept the earlier rows and
-gained the replacement plus the brief), `AGENTS.md` was re-injected, and the
-teammate answered `NONE` when asked about the token — no synthetic turn and no
-settlement notice from the reset itself.
+Verified on DSH 0.2.2-rc.5 and 0.3.0-rc.2 with the deferred design.
+
+- **DSH 0.2.2-rc.5** (web profile): a teammate read a file with a unique token and
+  reported it; `subagent_context_reset` returned `mode: "deferred"` without waking
+  it; the instruction sent right after the call resumed the teammate, the reset
+  landed first (the log kept the earlier rows and gained the replacement plus the
+  brief), `AGENTS.md` was re-injected, and the teammate answered `NONE` when asked
+  about the token — no synthetic turn and no settlement notice from the reset
+  itself.
+- **DSH 0.3.0-rc.2** (headless profile): the same flow through the new
+  `AgentToolRegistry` visibility path. The lead's `subagent_context_reset` returned
+  `mode: "deferred"`; the reset was applied when the teammate resumed for the next
+  turn (the plugin logged `deferred reset applied … (3 events shadowed)`, the log
+  kept `9..14` shadowed by one replacement, and the teammate replied `NONE`); the
+  lead received only the two completion notices of its real turns, none between
+  the reset and its instruction.
 
 ## Limitations
 
@@ -123,7 +138,10 @@ settlement notice from the reset itself.
 - The replacement node is not rendered by the stock Chat definitions; the visible
   new content is the appended brief.
 - A deferred reset is process-local (see above).
-- The plugin depends on `ctx.agents`, `ctx.subagents`, and `ctx.workingDirectory`,
-  so `engines.dsh` is bounded to the `0.2.x` line it was tested against.
+- No DSH or library version is pinned: `engines.dsh` is `*`, and the only library
+  dependency is `@deepseek-ai/schemastery` (`*`). On 0.2.x the tool is registered
+  with the `when` predicate; on 0.3.x through an `AgentToolRegistry` (0.3 removed
+  the registration predicate). Harness packages are resolved from the running
+  installation (`peerDependencies`). Verified on DSH 0.2.2-rc.5 and 0.3.0-rc.2.
 
 Full details: [docs/DETAIL.md](docs/DETAIL.md) · По-русски: [README.ru.md](README.ru.md)

@@ -41,9 +41,11 @@
  * tool call whose result the step is still going to append.
  *
  * SCOPE. `subagents.resolveName()` returns any bare token as a Session id, so a
- * live target is authorized by the tree-root comparison, and the tool itself is
- * registered for the tree root only. A disposed target that is not a member is
- * rejected by the subagent manager during the cold resume.
+ * live target is authorized by the tree-root comparison. Only the tree root (the
+ * lead) sees the tool, through an `AgentToolRegistry` on DSH 0.3.x and the
+ * `when` registration predicate on 0.2.x; a teammate cannot reset itself or a
+ * sibling. A disposed target that is not a member is rejected by the subagent
+ * manager during the cold resume.
  *
  * PENDING LIFETIME. The pending reset lives in this Host process. If DSH
  * restarts before the teammate's next turn, the intent is dropped; the caller
@@ -54,6 +56,7 @@
 
 import { createUserMessage } from '@deepseek-ai/dsh-llm/message'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import * as toolsPipeline from '@deepseek-ai/dsh-tools/pipeline'
 import z from '@deepseek-ai/schemastery'
 
 /** Plugin label used in diagnostics; the Loader row id is separate. */
@@ -167,10 +170,36 @@ export function apply(ctx, config = {}) {
   /** Resets waiting for the target's next activation, keyed by Session id. */
   const pendingResets = new Map()
 
+  // Two tool-registration APIs are supported:
+  //   0.3.x  — per-Agent visibility through AgentToolRegistry, included once;
+  //   0.2.x  — global registration with the `when` predicate.
+  // The pipeline subpath exists in both lines; only 0.3.x exports AgentToolRegistry.
+  const RegistryCtor = toolsPipeline.AgentToolRegistry
+  const perAgentVisibility = typeof RegistryCtor === 'function' && typeof ctx.tools.include === 'function'
+  const visibleTools = perAgentVisibility ? new RegistryCtor() : undefined
+
+  /** Whether one Agent is the root (the lead) of its subagent tree. */
+  const isTreeRoot = (agent) => {
+    try {
+      return ctx.subagents.rootOf(agent).id === agent.id
+    } catch {
+      return false
+    }
+  }
+  /** Per-Agent visibility: the tool reaches the tree root (the lead) only. */
+  const syncVisibility = (agent) => {
+    if (visibleTools !== undefined) visibleTools.set(agent, isTreeRoot(agent) ? [TOOL_NAME] : [])
+  }
+  const syncAllVisibility = () => {
+    if (visibleTools === undefined) return
+    for (const agent of ctx.agents.list()) syncVisibility(agent)
+  }
+
   // A deferred reset runs after the resumed Session is entered and announced,
   // and before the loop releases the input that caused the resume.
   ctx.on('agent/created', async (payload) => {
     const agent = payload.agent
+    syncVisibility(agent)
     const request = pendingResets.get(agent.session.id)
     if (request === undefined) return
     pendingResets.delete(agent.session.id)
@@ -312,18 +341,19 @@ export function apply(ctx, config = {}) {
     },
   })
 
-  ctx.effect(
-    () => ctx.tools.register(tool, {
-      // Only the tree root (the lead) sees the tool; a teammate cannot reset itself or a sibling.
-      when: ({ agent }) => {
-        if (agent === undefined) return false
-        try {
-          return ctx.subagents.rootOf(agent).id === agent.id
-        } catch {
-          return false
-        }
-      },
-    }),
-    'subagent-context-reset.register()',
-  )
+  if (visibleTools !== undefined) {
+    ctx.effect(() => visibleTools.register(tool), 'subagent-context-reset.register()')
+    // Include after registration so a name conflict fails this plugin at load.
+    ctx.tools.include(visibleTools)
+    // Agents created before this plugin loaded receive no creation event.
+    syncAllVisibility()
+  } else {
+    ctx.effect(
+      () => ctx.tools.register(tool, {
+        // Only the tree root (the lead) sees the tool; a teammate cannot reset itself or a sibling.
+        when: ({ agent }) => agent !== undefined && isTreeRoot(agent),
+      }),
+      'subagent-context-reset.register()',
+    )
+  }
 }

@@ -130,9 +130,11 @@ existed.
   `https://raw.githubusercontent.com/mark99i/dsh-subagent-context-reset/main/market/index.json`
   in the Discover tab (requires the plugin-market bundle).
 - For local development the composed profile can link the checkout instead
-  (`link:/path/to/this/directory`). Its imports resolve from the DSH installation;
-  `node_modules/@deepseek-ai/*` symlinks cover a linked local directory, and the
-  test loader shim covers a bare clone.
+  (`link:/path/to/this/directory`). The loader resolves the harness's
+  `@deepseek-ai/*` packages to the running installation through `peerDependencies`;
+  the only library dependency is `@deepseek-ai/schemastery`, which a linked
+  checkout needs available in its own `node_modules` (a plain clone uses the test
+  loader shim).
 
 ## Tests
 
@@ -141,19 +143,28 @@ module-resolution shim that maps `@deepseek-ai/*` to the DSH installation. The s
 covers the registration gate, the immediate and deferred paths, the refusal cases
 (running, outside the tree, self, descendant), the regression that a deferred reset
 never wakes the target, single application of a pending reset, the failure
-containment, the racing resume, and a real `@deepseek-ai/dsh-session` surface fold
-proving the replacement is accepted, the log keeps the shadowed events, and the
-system head is protected. No network, no running Host.
+containment, the racing resume, and a real surface fold (`@deepseek-ai/dsh-session`
+on 0.2.x, `@deepseek-ai/dsh-session-store` on 0.3.x) proving the replacement is
+accepted, the log keeps the shadowed events, and the system head is protected. The
+suite passes against both lines; `DSH_MODULES` selects the installation to resolve
+packages from. No network, no running Host.
 
 ## Verification status
 
-Live check on DSH 0.2.2-rc.5 with the deferred design: a teammate was asked to read
-a file containing a unique token and report it. `subagent_context_reset` returned
-`mode: "deferred"` and did not wake it; the instruction sent right after the call
-resumed the teammate, the reset landed before that input (the log kept the earlier
-rows and gained the replacement plus the brief), `AGENTS.md` was re-injected, and
-the teammate answered `NONE` when asked about the token. No synthetic turn and no
-settlement notice were produced by the reset itself.
+Verified on DSH 0.2.2-rc.5 and 0.3.0-rc.2 with the deferred design.
+
+- **DSH 0.2.2-rc.5**: a teammate was asked to read a file containing a unique token
+  and report it. `subagent_context_reset` returned `mode: "deferred"` and did not
+  wake it; the instruction sent right after the call resumed the teammate, the
+  reset landed before that input (the log kept the earlier rows and gained the
+  replacement plus the brief), `AGENTS.md` was re-injected, and the teammate
+  answered `NONE` when asked about the token. No synthetic turn and no settlement
+  notice were produced by the reset itself.
+- **DSH 0.3.0-rc.2** (headless): the same flow through the `AgentToolRegistry`
+  visibility path. The reset result was `mode: "deferred"`; on the teammate's next
+  resume the plugin logged `deferred reset applied … (3 events shadowed)`, the log
+  kept the shadowed rows under one replacement, and the teammate answered `NONE`;
+  the lead saw only the completion notices of its real turns.
 
 ## Limitations
 
@@ -163,5 +174,8 @@ settlement notice were produced by the reset itself.
 - The replacement node itself is not rendered by the stock Chat definitions (they
   match append-origin events only); the visible new content is the appended brief.
 - A deferred reset is process-local, not durable.
-- The tool needs `ctx.agents`, `ctx.subagents`, and `ctx.workingDirectory`, so
-  `engines.dsh` is bounded to the `0.2.x` line it was tested against.
+- No DSH or library version is pinned: `engines.dsh` is `*`, and the only library
+  dependency is `@deepseek-ai/schemastery` (`*`). Visibility uses the `when`
+  registration predicate on 0.2.x and an `AgentToolRegistry` on 0.3.x. Harness
+  packages come from the running installation through `peerDependencies`.
+  Verified on DSH 0.2.2-rc.5 and 0.3.0-rc.2.
